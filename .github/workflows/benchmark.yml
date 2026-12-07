@@ -7,6 +7,8 @@ on:
       - "results/**"
       - "assets/*.png"
       - "docs/data/**"
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -52,6 +54,7 @@ jobs:
             docs/data/
 
       - name: Commit measured results
+        if: github.event_name != 'pull_request'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
