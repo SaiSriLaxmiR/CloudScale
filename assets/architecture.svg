@@ -1,0 +1,31 @@
+<svg width="1200" height="360" viewBox="0 0 1200 360" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1200" height="360" rx="28" fill="#f8fafc"/>
+  <text x="55" y="55" font-family="Arial, sans-serif" font-size="30" font-weight="700" fill="#111827">CloudScale decision pipeline</text>
+  <text x="55" y="86" font-family="Arial, sans-serif" font-size="16" fill="#64748b">Forecast → quantify uncertainty → provision capacity → compare operational outcomes</text>
+  <g font-family="Arial, sans-serif">
+    <rect x="55" y="125" width="210" height="150" rx="20" fill="#111827"/>
+    <text x="82" y="174" font-size="21" font-weight="700" fill="white">AWS workload</text>
+    <text x="82" y="207" font-size="15" fill="#cbd5e1">ELB request trace</text>
+    <text x="82" y="232" font-size="15" fill="#cbd5e1">5-minute intervals</text>
+
+    <rect x="330" y="125" width="220" height="150" rx="20" fill="#e2e8f0"/>
+    <text x="360" y="174" font-size="21" font-weight="700" fill="#111827">ML forecast</text>
+    <text x="360" y="207" font-size="15" fill="#475569">Gradient boosting</text>
+    <text x="360" y="232" font-size="15" fill="#475569">15-min demand + P90</text>
+
+    <rect x="615" y="125" width="220" height="150" rx="20" fill="#e2e8f0"/>
+    <text x="645" y="174" font-size="21" font-weight="700" fill="#111827">Policy engine</text>
+    <text x="645" y="207" font-size="15" fill="#475569">Static · Reactive · ML</text>
+    <text x="645" y="232" font-size="15" fill="#475569">Validation-calibrated</text>
+
+    <rect x="900" y="125" width="245" height="150" rx="20" fill="#e2e8f0"/>
+    <text x="930" y="174" font-size="21" font-weight="700" fill="#111827">Decision metrics</text>
+    <text x="930" y="207" font-size="15" fill="#475569">Cost · SLA · utilization</text>
+    <text x="930" y="232" font-size="15" fill="#475569">Waste · unserved demand</text>
+  </g>
+  <g stroke="#94a3b8" stroke-width="3">
+    <line x1="275" y1="200" x2="320" y2="200"/>
+    <line x1="560" y1="200" x2="605" y2="200"/>
+    <line x1="845" y1="200" x2="890" y2="200"/>
+  </g>
+</svg>
