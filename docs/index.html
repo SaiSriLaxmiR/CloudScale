@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CloudScale — ML Capacity Planning</title>
+<style>
+:root{--bg:#070b14;--panel:#0f172a;--line:#24324a;--text:#f8fafc;--muted:#94a3b8;--green:#34d399;--blue:#60a5fa;--amber:#fbbf24;--violet:#c084fc}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 20% 0,#12213b 0,#070b14 42%);color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif}
+.wrap{max-width:1180px;margin:auto;padding:30px}.hero,.card{background:rgba(15,23,42,.92);border:1px solid var(--line);border-radius:24px;box-shadow:0 18px 60px rgba(0,0,0,.22)}
+.hero{padding:46px;margin-bottom:18px;overflow:hidden;position:relative}.hero:after{content:"";position:absolute;width:290px;height:290px;border-radius:50%;background:rgba(52,211,153,.08);right:-70px;top:-100px}
+.eyebrow{color:var(--green);font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}.hero h1{font-size:58px;line-height:.98;margin:10px 0 18px;letter-spacing:-.055em;max-width:780px}.hero p{color:#cbd5e1;font-size:18px;line-height:1.55;max-width:820px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.card{padding:22px}.label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.09em}.value{font-size:30px;font-weight:800;margin-top:8px}.good{color:var(--green)}
+.two{display:grid;grid-template-columns:1.2fr .8fr;gap:16px;margin-top:16px}.chart{height:290px}.chart svg{width:100%;height:100%;overflow:visible}.btn{background:#0a1222;border:1px solid var(--line);color:#cbd5e1;padding:9px 12px;border-radius:11px;margin:0 7px 10px 0;cursor:pointer}.btn.active{border-color:var(--green);color:white;box-shadow:0 0 0 1px rgba(52,211,153,.25)}
+.decision{background:#10251f;border:1px solid #1f4d3e;padding:16px;border-radius:15px;color:#d1fae5;line-height:1.5}.slider{width:100%;accent-color:var(--green)}.small{font-size:12px;color:var(--muted);line-height:1.5}.section-title{display:flex;align-items:end;justify-content:space-between;gap:12px}.pill{padding:6px 9px;border:1px solid var(--line);border-radius:999px;font-size:11px;color:#cbd5e1}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:10px 8px;border-bottom:1px solid #1e293b;text-align:right}td:first-child,th:first-child{text-align:left}th{color:var(--muted);font-weight:600}
+@media(max-width:850px){.grid{grid-template-columns:1fr 1fr}.two{grid-template-columns:1fr}.hero h1{font-size:43px}}@media(max-width:520px){.grid{grid-template-columns:1fr}.wrap{padding:16px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="hero">
+    <div class="eyebrow">ML × Capacity Planning × Operational Decision Science</div>
+    <h1>Predict demand.<br>Provision smarter.</h1>
+    <p>CloudScale forecasts AWS workload 15 minutes ahead, quantifies uncertainty, and converts predictions into capacity decisions evaluated on cost, SLA risk, utilization, and waste.</p>
+  </section>
+
+  <section class="grid">
+    <div class="card"><div class="label">Forecast MAE</div><div id="mae" class="value">—</div></div>
+    <div class="card"><div class="label">MAE vs naive</div><div id="uplift" class="value">—</div></div>
+    <div class="card"><div class="label">ML cost vs static</div><div id="cost" class="value">—</div></div>
+    <div class="card"><div class="label">Waste vs static</div><div id="waste" class="value">—</div></div>
+  </section>
+
+  <section class="two">
+    <div class="card">
+      <div class="section-title"><h3>Capacity decisions</h3><span class="pill">final 24h</span></div>
+      <div id="buttons"></div>
+      <div id="capacityChart" class="chart"></div>
+    </div>
+    <div class="card">
+      <h3>Cost ↔ reliability frontier</h3>
+      <div id="frontierChart" class="chart"></div>
+      <div id="decision" class="decision">Loading benchmark results…</div>
+    </div>
+  </section>
+
+  <section class="two">
+    <div class="card">
+      <div class="section-title"><h3>Interactive cost scenario</h3><span id="priceLabel" class="pill">$0.085 / instance-hour</span></div>
+      <p class="small">Scale the simulated instance price. Capacity decisions stay fixed; only the operational cost view changes.</p>
+      <input id="priceSlider" class="slider" type="range" min="0.04" max="0.20" step="0.005" value="0.085">
+      <div id="scenario" class="value">$—</div>
+      <div class="small">ML Forecast simulated test-period cost</div>
+    </div>
+    <div class="card">
+      <h3>Policy scorecard</h3>
+      <div id="table"></div>
+    </div>
+  </section>
+
+  <p class="small" style="margin-top:20px">Real AWS ELB workload trace from Numenta NAB. Capacity and price values are explicit simulation assumptions, not claims about a specific EC2 instance SKU or AWS bill.</p>
+</div>
+
+<script>
+const palette={"Static P95":"#fbbf24","Reactive":"#60a5fa","ML Forecast":"#34d399","ML P90":"#c084fc"};
+let R=null, rows=[], selected="ML Forecast";
+const fmt=x=>Number(x).toFixed(1);
+const pct=x=>(x>=0?"+":"")+fmt(x)+"%";
+
+async function load(){
+  R=await(await fetch("data/results.json")).json();
+  const raw=await(await fetch("data/policy_timeseries.csv")).text();
+  const lines=raw.trim().split(/\r?\n/), headers=lines[0].split(",");
+  rows=lines.slice(1).map(line=>{
+    const cells=line.split(",");
+    return Object.fromEntries(headers.map((h,i)=>[h,cells[i]]));
+  });
+
+  document.querySelector("#mae").textContent=fmt(R.forecast.mae);
+  document.querySelector("#uplift").textContent=pct(R.forecast.mae_improvement_vs_naive_pct);
+  document.querySelector("#cost").textContent=pct(R.impact.cost_change_vs_static_pct);
+  document.querySelector("#waste").textContent=pct(R.impact.overprovisioning_change_vs_static_pct);
+
+  ["uplift","cost","waste"].forEach(id=>{
+    const el=document.querySelector("#"+id);
+    if(parseFloat(el.textContent)<0 || (id==="uplift" && parseFloat(el.textContent)>0)) el.classList.add("good");
+  });
+
+  renderButtons(); renderCapacity(); renderFrontier(); renderTable(); renderDecision(); updateScenario();
+  document.querySelector("#priceSlider").addEventListener("input",updateScenario);
+}
+
+function renderButtons(){
+  const container=document.querySelector("#buttons");
+  container.innerHTML="";
+  Object.keys(R.policies).forEach(name=>{
+    const b=document.createElement("button");
+    b.className="btn"+(name===selected?" active":"");
+    b.textContent=name;
+    b.onclick=()=>{selected=name;renderButtons();renderCapacity()};
+    container.appendChild(b);
+  });
+}
+
+function renderCapacity(){
+  const data=rows.filter(r=>r.policy===selected).slice(-288);
+  const W=700,H=260,p=34,maxY=Math.max(...data.map(r=>+r.instances),1);
+  const pts=data.map((r,i)=>{
+    const x=p+i*(W-2*p)/(Math.max(data.length-1,1));
+    const y=H-p-(+r.instances)*(H-2*p)/maxY;
+    return x+","+y;
+  }).join(" ");
+  document.querySelector("#capacityChart").innerHTML=
+    '<svg viewBox="0 0 '+W+' '+H+'"><line x1="'+p+'" y1="'+(H-p)+'" x2="'+(W-p)+'" y2="'+(H-p)+'" stroke="#334155"/><polyline fill="none" stroke="'+palette[selected]+'" stroke-width="3" points="'+pts+'"/></svg>';
+}
+
+function renderFrontier(){
+  const entries=Object.entries(R.policies),W=520,H=260,p=42;
+  const xs=entries.map(([,m])=>m.cost_usd),ys=entries.map(([,m])=>m.sla_violation_rate_pct);
+  const minX=Math.min(...xs)*.92,maxX=Math.max(...xs)*1.08,maxY=Math.max(...ys)*1.18+.01;
+  const sx=v=>p+(v-minX)/(maxX-minX)*(W-2*p), sy=v=>H-p-v/maxY*(H-2*p);
+  let svg='<svg viewBox="0 0 '+W+' '+H+'"><line x1="'+p+'" y1="'+(H-p)+'" x2="'+(W-p)+'" y2="'+(H-p)+'" stroke="#334155"/><line x1="'+p+'" y1="'+p+'" x2="'+p+'" y2="'+(H-p)+'" stroke="#334155"/>';
+  entries.forEach(([name,m])=>{
+    svg+='<circle cx="'+sx(m.cost_usd)+'" cy="'+sy(m.sla_violation_rate_pct)+'" r="8" fill="'+palette[name]+'"/>';
+    svg+='<text x="'+(sx(m.cost_usd)+10)+'" y="'+(sy(m.sla_violation_rate_pct)-7)+'" fill="#cbd5e1" font-size="11">'+name+'</text>';
+  });
+  document.querySelector("#frontierChart").innerHTML=svg+"</svg>";
+}
+
+function renderDecision(){
+  document.querySelector("#decision").innerHTML=
+    'Validation-calibrated ML policy: <b>'+pct(R.impact.cost_change_vs_static_pct)+'</b> cost vs static, <b>'+fmt(R.impact.sla_violation_change_vs_reactive_pct_points)+' pp</b> SLA change vs reactive. Selected forecast model: <b>'+R.model_selection.selected_point_model.replaceAll("_"," ")+'</b>.';
+}
+
+function renderTable(){
+  let html="<table><thead><tr><th>Policy</th><th>Cost</th><th>SLA %</th><th>Util %</th></tr></thead><tbody>";
+  Object.entries(R.policies).forEach(([name,m])=>{
+    html+="<tr><td>"+name+"</td><td>$"+m.cost_usd.toFixed(2)+"</td><td>"+m.sla_violation_rate_pct.toFixed(1)+"</td><td>"+m.mean_utilization_pct.toFixed(1)+"</td></tr>";
+  });
+  document.querySelector("#table").innerHTML=html+"</tbody></table>";
+}
+
+function updateScenario(){
+  const slider=document.querySelector("#priceSlider"),price=+slider.value;
+  document.querySelector("#priceLabel").textContent="$"+price.toFixed(3)+" / instance-hour";
+  const base=R.capacity_assumptions.simulated_price_per_instance_hour_usd;
+  const scaled=R.policies["ML Forecast"].cost_usd*(price/base);
+  document.querySelector("#scenario").textContent="$"+scaled.toFixed(2);
+}
+
+load().catch(err=>{
+  document.querySelector("#decision").textContent="Benchmark data is not available yet. Run the CloudScale workflow first.";
+  console.error(err);
+});
+</script>
+</body>
+</html>
